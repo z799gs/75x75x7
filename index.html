@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+    <meta charset="utf-8"/>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no"/>
+    <script src="/sdk.js"></script>
+    <style>
+        canvas:focus { outline: none; }
+        html, body { padding: 0; margin: 0; overflow: hidden; -webkit-touch-callout:none; user-select:none; height: 100%; background-position-x: 50%; background-repeat: no-repeat; background-size: cover; background-attachment: fixed; }
+        #canvas { position: fixed; width: 100%; height: 100%; }
+        .loading_bg { position: fixed; width: 100%; height: 100%; z-index: 1; background-position-x: 50%; background-repeat: no-repeat; background-size: cover; background-attachment: fixed; }
+        .loading { position: absolute; }
+        .loading_bar { position: absolute; z-index: 6; transform: translate(-50%, -50%); }
+        .loading_bar_fill { position: absolute; z-index: 6; width: 0%; height: 100%; top: 0%; bottom: 0%; left: 0%; }
+        .loading_logo { position: absolute; transform: translate(-50%, -50%); z-index: 6; pointer-events: none; background-position: center; background-repeat: no-repeat; background-size: contain; }
+        .spinner { position: absolute; border: 5px solid #FFF; border-bottom-color: transparent; border-radius: 50%; margin: auto; top: 70%; left: 0; right: 0; bottom: 0; z-index: 6; animation: spinner-spin 1.1s infinite linear; }
+        @keyframes spinner-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" class="canvas" tabindex="-1"></canvas>
+    <div class="loading_bg">
+        <div class="loading">
+            <div class="spinner"></div>
+            <div class="loading_logo"></div>
+            <div class="loading_bar"><div class="loading_bar_fill"></div></div>
+        </div>
+    </div>
+
+    <script>
+        var canvas = document.querySelector("#canvas");
+        var loading_bg = document.querySelector(".loading_bg");
+        var loading_bar_fill = document.querySelector(".loading_bar_fill");
+        var loading_logo = document.querySelector(".loading_logo");
+        const spinner = document.querySelector('.spinner');
+        var ATinstance = null;
+        var myGameInstance = null;
+        var ysdk = null;
+        var player = null;
+        var environmentData = { language: 'tr', deviceType: 'desktop' }; // Varsayılan data
+        var cloudSaves = 'noData';
+        var initGame = false;
+        var nowFullAdOpen = false;
+
+        function FocusGame() { window.focus(); canvas.focus(); }
+
+        // --- SDK FONKSİYONLARI (OLUMLU DÖNECEK ŞEKİLDE BOŞALTILDI) ---
+
+        async function InitYSDK() {
+            console.log('Fake YSDK Initialized');
+            // SDK varmış gibi davranıyoruz
+            setTimeout(() => {
+                StartUnityInstance_IfUnloaded();
+            }, 500);
+        }
+
+        function FullAdShow() {
+            console.log('Fake Ad Show');
+            nowFullAdOpen = true;
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'OpenFullAd');
+            
+            // Reklam hemen kapandı gibi davran
+            setTimeout(() => {
+                nowFullAdOpen = false;
+                if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'CloseFullAd', 'true');
+                FocusGame();
+            }, 500);
+        }
+
+        function RewardedShow(id) {
+            console.log('Fake Rewarded Show');
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'OpenVideo');
+            
+            setTimeout(() => {
+                if (myGameInstance) {
+                    myGameInstance.SendMessage('YandexGame', 'RewardVideo', id);
+                    myGameInstance.SendMessage('YandexGame', 'CloseVideo');
+                }
+                FocusGame();
+            }, 500);
+        }
+
+        function StickyAdActivity(show) { console.log('Sticky Ad: ' + show); }
+
+        function InitLeaderboard() {
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'InitializedLB');
+        }
+
+        function SetLeaderboardScores(_name, score) { console.log('Score Saved: ' + score); }
+
+        function GetLeaderboardScores() {
+            // Boş skor tablosu dön
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'LeaderboardEntries', JSON.stringify({entries: 'no data'}));
+        }
+
+        function Review() {
+            console.log('Review Requested');
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'ReviewSent', 'true');
+            FocusGame();
+        }
+
+        function PromptShow() {
+            if (myGameInstance) myGameInstance.SendMessage('YandexGame', 'OnPromptSuccess');
+            FocusGame();
+        }
+
+        function SaveCloud(jsonData, flush) {
+            console.log('Cloud Save Success');
+            localStorage.setItem('fake_cloud', jsonData);
+        }
+
+        function LoadCloud(sendback) {
+            let data = localStorage.getItem('fake_cloud') || 'noData';
+            if (sendback && myGameInstance) myGameInstance.SendMessage('YandexGame', 'SetLoadSaves', data);
+            return Promise.resolve(data);
+        }
+
+        // --- UNITY YÜKLEME MANTIĞI ---
+
+        const buildUrl = "Build";
+        const loaderUrl = buildUrl + "/bb0d9ecdb05db3e84da20bd14a4f84dc.loader.js";
+        const config = {
+            dataUrl: buildUrl + "/a8bd7adc7c6b8abb6796de15ec18c6b2.data.br",
+            frameworkUrl: buildUrl + "/3ee469f88673f096a78ccd51ee5ccedf.framework.js.br",
+            codeUrl: buildUrl + "/6e497b0f30ff490d586ac04fd1db7ab7.wasm.br",
+            streamingAssetsUrl: "StreamingAssets",
+            companyName: "DefaultCompany",
+            productName: "Gladihoppers_DEX",
+            productVersion: "1.0",
+        };
+
+        const script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = () => {
+            createUnityInstance(canvas, config, (progress) => {
+                spinner.style.display = "none";
+                loading_bar_fill.style.width = `${100 * progress}%`;
+            }).then((unityInstance) => {
+                myGameInstance = unityInstance;
+                ATinstance = unityInstance;
+                loading_bg.style.display = "none";
+            });
+        };
+        document.body.appendChild(script);
+
+        function StartUnityInstance_IfUnloaded() {
+            if (spinner.style.display !== "none") console.log("Unity Loading...");
+        }
+
+        function InitGame() {
+            initGame = true;
+            console.log('Game Initialized');
+        }
+
+        InitYSDK();
+    </script>
+</body>
+</html>
